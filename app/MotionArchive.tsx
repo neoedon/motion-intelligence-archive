@@ -47,6 +47,17 @@ type SoundSyncPoint = {
   visual: string;
   sound: string;
   effect: string;
+  evidenceStatus?: "automatic_candidate" | "direct_listening";
+};
+
+type SoundReview = {
+  status: "completed" | "partial" | "technical_boundary";
+  recordedStatus: string;
+  method: string;
+  reviewedAt: string | null;
+  sourceAsset: string | null;
+  evidenceCount: number;
+  disclosure: string;
 };
 
 type SoundAnalysis = {
@@ -59,17 +70,18 @@ type SoundAnalysis = {
   mix: string;
   reusable: string[];
   boundary: string;
-  metrics: {
-    codec: string;
-    sampleRate: number;
-    channels: number;
-    channelLayout: string;
-    bpm: number | null;
-    bpmConfidence: number | null;
-    integratedLufs: number | null;
-    loudnessRangeLu: number | null;
-    truePeakDbfs: number | null;
-    energySpreadDb: number;
+  review?: SoundReview;
+  metrics?: {
+    codec?: string;
+    sampleRate?: number;
+    channels?: number;
+    channelLayout?: string;
+    bpm?: number | null;
+    bpmConfidence?: number | null;
+    integratedLufs?: number | null;
+    loudnessRangeLu?: number | null;
+    truePeakDbfs?: number | null;
+    energySpreadDb?: number;
   };
 };
 
@@ -115,6 +127,15 @@ type ArchiveData = {
     frames: number;
     shots: number;
     keyframes: number;
+  };
+  completion?: {
+    status: "complete" | "partial";
+    semanticAudioReview: {
+      completed: number;
+      required: number;
+      technicalBoundaries: number;
+      note: string;
+    };
   };
   records: CaseStudy[];
   trends: { index: string; title: string; body: string }[];
@@ -203,6 +224,22 @@ function DetailOverlay({
   onClose: () => void;
 }) {
   const [activeSection, setActiveSection] = useState("case-story");
+  const soundReview: SoundReview = record.soundAnalysis.review ?? {
+    status: "partial",
+    recordedStatus: "not_recorded",
+    method: "not_recorded",
+    reviewedAt: null,
+    sourceAsset: null,
+    evidenceCount: 0,
+    disclosure:
+      "此历史条目未记录实际声音听辨方法与证据；声音语义内容仅供编辑参考。",
+  };
+  const soundMetrics = record.soundAnalysis.metrics ?? {};
+  const inferencePrefix = "【未实际听辨·编辑推断】";
+  const boundedSoundText = (value: string) =>
+    soundReview.status === "partial" && !value.startsWith(inferencePrefix)
+      ? `${inferencePrefix}${value}`
+      : value;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -402,7 +439,7 @@ function DetailOverlay({
               ["镜头与转场", record.transitions],
               ["色彩与材质", record.color],
               ["排版与信息", record.type],
-              ["音画关系", record.sound],
+              ["音画关系", boundedSoundText(record.sound)],
             ].map(([title, body], index) => (
               <article key={title}>
                 <span>0{index + 1}</span>
@@ -446,50 +483,71 @@ function DetailOverlay({
             </span>
           </div>
 
+          <aside className="sound-boundary" aria-label="声音审阅状态">
+            <strong>
+              声音审阅状态 · {soundReview.status}
+            </strong>
+            <p>
+              {soundReview.disclosure}
+            </p>
+            {record.soundAnalysis.review && (
+              <p>
+                方法：{soundReview.method} · 时间码证据：
+                {soundReview.evidenceCount}
+              </p>
+            )}
+          </aside>
+
           <div className="sound-metrics" aria-label="声音测量指标">
             <article>
-              <strong>{record.soundAnalysis.metrics.bpm ?? "—"}</strong>
+              <strong>{soundMetrics.bpm ?? "—"}</strong>
               <span>BPM / 估算</span>
               <small>
                 置信度{" "}
-                {record.soundAnalysis.metrics.bpmConfidence == null
+                {soundMetrics.bpmConfidence == null
                   ? "不可测"
-                  : `${Math.round(record.soundAnalysis.metrics.bpmConfidence * 100)}%`}
+                  : `${Math.round(soundMetrics.bpmConfidence * 100)}%`}
               </small>
             </article>
             <article>
-              <strong>{record.soundAnalysis.metrics.integratedLufs ?? "—"}</strong>
+              <strong>{soundMetrics.integratedLufs ?? "—"}</strong>
               <span>INTEGRATED LUFS</span>
               <small>综合响度</small>
             </article>
             <article>
-              <strong>{record.soundAnalysis.metrics.loudnessRangeLu ?? "—"}</strong>
+              <strong>{soundMetrics.loudnessRangeLu ?? "—"}</strong>
               <span>LRA / LU</span>
               <small>响度动态范围</small>
             </article>
             <article>
               <strong>
-                {record.soundAnalysis.metrics.truePeakDbfs == null
+                {soundMetrics.truePeakDbfs == null
                   ? "—"
-                  : signed(record.soundAnalysis.metrics.truePeakDbfs)}
+                  : signed(soundMetrics.truePeakDbfs)}
               </strong>
               <span>TRUE PEAK / dBFS</span>
               <small>平台版本测量</small>
             </article>
             <article>
-              <strong>{record.soundAnalysis.metrics.energySpreadDb}</strong>
+              <strong>{soundMetrics.energySpreadDb ?? "—"}</strong>
               <span>ENERGY SPREAD / dB</span>
               <small>能量起伏</small>
             </article>
             <article>
               <strong>
-                {record.soundAnalysis.metrics.codec} ·{" "}
-                {record.soundAnalysis.metrics.sampleRate / 1000}k
+                {soundMetrics.codec ?? "未记录"} ·{" "}
+                {soundMetrics.sampleRate == null
+                  ? "—"
+                  : `${soundMetrics.sampleRate / 1000}k`}
               </strong>
               <span>
-                {record.soundAnalysis.metrics.channelLayout.toUpperCase()}
+                {soundMetrics.channelLayout?.toUpperCase() ?? "未记录"}
               </span>
-              <small>{record.soundAnalysis.metrics.channels} 声道源文件</small>
+              <small>
+                {soundMetrics.channels == null
+                  ? "声道规格未记录或不适用"
+                  : `${soundMetrics.channels} 声道源文件`}
+              </small>
             </article>
           </div>
 
@@ -500,7 +558,7 @@ function DetailOverlay({
             </article>
             <article>
               <span>SONIC PROFILE / 整体听感</span>
-              <p>{record.soundAnalysis.profile}</p>
+              <p>{boundedSoundText(record.soundAnalysis.profile)}</p>
             </article>
           </div>
 
@@ -516,7 +574,7 @@ function DetailOverlay({
                   <time>{chapter.range}</time>
                 </header>
                 <h5>{chapter.label}</h5>
-                <p>{chapter.description}</p>
+                <p>{boundedSoundText(chapter.description)}</p>
               </article>
             ))}
           </div>
@@ -537,7 +595,12 @@ function DetailOverlay({
                 <time role="cell">{timecode(point.time)}</time>
                 <p role="cell">{point.visual}</p>
                 <p role="cell">{point.sound}</p>
-                <p role="cell">{point.effect}</p>
+                <p role="cell">
+                  {boundedSoundText(point.effect)}
+                  {point.evidenceStatus === "automatic_candidate" && (
+                    <small> · 自动指标候选，未经逐点听辨确认</small>
+                  )}
+                </p>
               </div>
             ))}
           </div>
@@ -546,7 +609,7 @@ function DetailOverlay({
             <article>
               <span>SOUND DESIGN</span>
               <h4>声音材料与空间</h4>
-              <p>{record.soundAnalysis.design}</p>
+              <p>{boundedSoundText(record.soundAnalysis.design)}</p>
             </article>
             <article>
               <span>MIX / MASTER</span>
@@ -562,7 +625,7 @@ function DetailOverlay({
             </div>
             <ol>
               {record.soundAnalysis.reusable.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item}>{boundedSoundText(item)}</li>
               ))}
             </ol>
           </div>
@@ -719,7 +782,10 @@ export function MotionArchive() {
             ))}
           </nav>
           <p>
-            DOMESTIC / INTERNATIONAL SELECTION <i /> ARCHIVE READY
+            DOMESTIC / INTERNATIONAL SELECTION <i />{" "}
+            {data.completion
+              ? `ARCHIVE ${data.completion.status.toUpperCase()} · ACTUAL LISTENING ${data.completion.semanticAudioReview.completed}/${data.completion.semanticAudioReview.required}`
+              : "AUDIO REVIEW STATUS NOT RECORDED"}
           </p>
         </header>
 

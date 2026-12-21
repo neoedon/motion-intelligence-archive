@@ -8,6 +8,7 @@ $SiteRoot = Split-Path $PSScriptRoot -Parent
 $WorkspaceRoot = Split-Path $SiteRoot -Parent
 $ArchiveDay = Join-Path $WorkspaceRoot "archive\$Date"
 $SyncScript = Join-Path $WorkspaceRoot "scripts\sync_site.py"
+$SemanticAudioGate = Join-Path $WorkspaceRoot "scripts\validate_semantic_audio_review.py"
 
 $required = @(
     (Join-Path $ArchiveDay "reports\manifest.json"),
@@ -19,6 +20,14 @@ foreach ($path in $required) {
     if (-not (Test-Path -LiteralPath $path)) {
         throw "Daily archive is incomplete: $path"
     }
+}
+
+# Fail closed before any Git remote access, site-data generation, build, commit,
+# or push. Structural files and automated audio metrics alone are not semantic
+# listening evidence.
+& python $SemanticAudioGate --date $Date
+if ($LASTEXITCODE -ne 0) {
+    throw "Semantic audio review is incomplete; refusing to publish."
 }
 
 Push-Location $SiteRoot
